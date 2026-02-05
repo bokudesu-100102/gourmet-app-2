@@ -1,15 +1,24 @@
 import streamlit as st
 import folium
 from streamlit_folium import st_folium
-import streamlit.components.v1 as components
+from st_click_detector import click_detector
+import uuid
 
-# --- 1. 設定 & モックデータ ---
-st.set_page_config(page_title="正直グルメ - Honest Guide", layout="wide") # 横幅を広く使う
+# --- 1. 設定 & セッション状態 ---
+st.set_page_config(page_title="正直グルメ - Honest Guide", layout="wide")
 
-# ユーザーの現在地（下北沢駅周辺）
+if 'selected_shop_id' not in st.session_state:
+    st.session_state['selected_shop_id'] = None
+if 'show_teppan' not in st.session_state:
+    st.session_state['show_teppan'] = True
+if 'show_anaba' not in st.session_state:
+    st.session_state['show_anaba'] = True
+if 'filter_key' not in st.session_state:
+    st.session_state['filter_key'] = str(uuid.uuid4())
+
 USER_LOCATION = [35.6612, 139.6672]
 
-# モックデータ (17店舗) - idをHTMLのIDとして使用します
+# --- 2. モックデータ (17店舗) ---
 RESTAURANTS = [
     # --- カレー ---
     {
@@ -137,38 +146,113 @@ RESTAURANTS = [
     }
 ]
 
-# --- 2. フィルタリングUI ---
+# --- 3. UI ヘッダー ---
 st.title("📍 Honest Guide Mock")
 
-col_ctrl1, col_ctrl2 = st.columns([3, 2])
-with col_ctrl1:
-    all_genres = ["すべて"] + list(set([r["genre"] for r in RESTAURANTS]))
-    selected_genre = st.radio("ジャンル", all_genres, horizontal=True)
+# ジャンル選択
+all_genres = ["すべて"] + list(set([r["genre"] for r in RESTAURANTS]))
+selected_genre = st.selectbox("ジャンルを選ぶ", all_genres, index=0)
 
-with col_ctrl2:
-    filter_type = st.radio("雰囲気", ("すべて", "👑 鉄板", "🗝️ 隠れ家"), horizontal=True)
-
-# データの絞り込み
+# --- 4. フィルタリング ---
 filtered_data = RESTAURANTS
 if selected_genre != "すべて":
     filtered_data = [r for r in filtered_data if r["genre"] == selected_genre]
 
-if "鉄板" in filter_type:
-    filtered_data = [r for r in filtered_data if r["type"] == "TEPPAN"]
-elif "隠れ家" in filter_type:
-    filtered_data = [r for r in filtered_data if r["type"] == "ANABA"]
+target_types = []
+if st.session_state['show_teppan']:
+    target_types.append("TEPPAN")
+if st.session_state['show_anaba']:
+    target_types.append("ANABA")
 
-# --- 3. 地図表示 (Folium) ---
+filtered_data = [r for r in filtered_data if r["type"] in target_types]
+
+# --- 5. コントロールバー (地図の真上に配置) ---
+
+# スタイル定義
+teppan_opacity = "1.0" if st.session_state['show_teppan'] else "0.4"
+teppan_bg = "orange" if st.session_state['show_teppan'] else "#FFCC80"
+teppan_border = "2px solid #333" if st.session_state['show_teppan'] else "2px solid transparent"
+
+anaba_opacity  = "1.0" if st.session_state['show_anaba'] else "0.4"
+anaba_bg = "darkblue" if st.session_state['show_anaba'] else "#9FA8DA"
+anaba_border = "2px solid #333" if st.session_state['show_anaba'] else "2px solid transparent"
+
+# ボタンHTML
+# margin-bottom: 0px で地図との隙間をなくす
+buttons_html = f"""
+<div style="display: flex; gap: 15px; align-items: center; margin-bottom: 5px;">
+    <span style="font-weight:bold; font-size:14px; color:#555;">表示切替:</span>
+    <a id="btn_teppan" style="
+        background-color: {teppan_bg};
+        opacity: {teppan_opacity};
+        color: white;
+        padding: 6px 16px;
+        border-radius: 20px;
+        font-weight: bold;
+        text-decoration: none;
+        cursor: pointer;
+        border: {teppan_border};
+        box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        font-size: 14px;
+        transition: all 0.2s;
+    ">👑 鉄板</a>
+    
+    <a id="btn_anaba" style="
+        background-color: {anaba_bg};
+        opacity: {anaba_opacity};
+        color: white;
+        padding: 6px 16px;
+        border-radius: 20px;
+        font-weight: bold;
+        text-decoration: none;
+        cursor: pointer;
+        border: {anaba_border};
+        box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+        font-size: 14px;
+        transition: all 0.2s;
+    ">🗝️ 隠れ家</a>
+</div>
+"""
+
+# ボタン描画
+clicked_btn = click_detector(buttons_html, key=st.session_state['filter_key'])
+
+# ボタンクリック時の処理
+if clicked_btn:
+    if clicked_btn == "btn_teppan":
+        st.session_state['show_teppan'] = not st.session_state['show_teppan']
+    elif clicked_btn == "btn_anaba":
+        st.session_state['show_anaba'] = not st.session_state['show_anaba']
+    
+    st.session_state['filter_key'] = str(uuid.uuid4())
+    st.rerun()
+
+# --- 6. 地図生成 ---
 m = folium.Map(location=USER_LOCATION, zoom_start=16)
 folium.Marker(USER_LOCATION, tooltip="現在地", icon=folium.Icon(color="gray", icon="user")).add_to(m)
 
 for shop in filtered_data:
-    # 選択時に見分けやすくするため、IDをpopupなどに入れておく
+    is_active = (shop['id'] == st.session_state['selected_shop_id'])
+    
+    if is_active:
+        bg_color = "#FF4B4B"
+        size = "40px"
+        z_index = 1000
+        border = "3px solid white"
+        font_size = "16px"
+    else:
+        bg_color = shop['icon_color']
+        size = "30px"
+        z_index = 1
+        border = "2px solid white"
+        font_size = "12px"
+
     icon_html = f"""
-    <div style="background-color: {shop['icon_color']}; color: white; border-radius: 50%; width: 30px; height: 30px; display: flex; align-items: center; justify_content: center; font-weight: bold; border: 2px solid white; box-shadow: 2px 2px 5px rgba(0,0,0,0.3);">
+    <div style="background-color: {bg_color}; color: white; border-radius: 50%; width: {size}; height: {size}; display: flex; align-items: center; justify_content: center; font-weight: bold; font-size: {font_size}; border: {border}; box-shadow: 2px 2px 5px rgba(0,0,0,0.3); z-index: {z_index}; transition: all 0.2s;">
         {shop['min']}
     </div>
     """
+    
     icon = folium.DivIcon(html=icon_html)
     folium.Marker(
         [shop["lat"], shop["lng"]],
@@ -176,46 +260,47 @@ for shop in filtered_data:
         tooltip=f"{shop['name']}"
     ).add_to(m)
 
-# 地図クリック時のデータを取得
+# 地図描画
 map_output = st_folium(m, height=400, width="100%")
 
-# --- 4. クリックされた店舗の特定 ---
-selected_shop_id = None
+# 地図クリック時の処理
 if map_output["last_object_clicked"]:
     clicked_lat = map_output["last_object_clicked"]["lat"]
     clicked_lng = map_output["last_object_clicked"]["lng"]
-    # 座標でマッチング（誤差考慮）
+    
+    found_shop_id = None
     for shop in filtered_data:
         if abs(shop["lat"] - clicked_lat) < 0.0001 and abs(shop["lng"] - clicked_lng) < 0.0001:
-            selected_shop_id = shop["id"]
+            found_shop_id = shop["id"]
             break
-
-# --- 5. 横スクロールカード (HTML/CSS/JS Injection) ---
-
-# カードのHTML生成
-cards_html = ""
-for shop in filtered_data:
-    # 選択されたショップかどうかでスタイルを変える
-    is_active = "active" if shop['id'] == selected_shop_id else ""
-    border_style = "4px solid #ff4b4b" if is_active else "1px solid #ddd"
-    bg_color = "#fff"
     
-    # 警告タグの生成
+    if found_shop_id is not None and found_shop_id != st.session_state['selected_shop_id']:
+        st.session_state['selected_shop_id'] = found_shop_id
+        st.rerun()
+
+# --- 7. カードスライダー ---
+selected_shop_id = st.session_state['selected_shop_id']
+
+cards_content = ""
+for shop in filtered_data:
+    is_active = "active" if shop['id'] == selected_shop_id else ""
+    
     warn_html = ""
     for w in shop['warnings']:
         warn_html += f'<span style="background:#ffebee; color:red; padding:2px 6px; border-radius:4px; font-size:10px; margin-right:4px;">⚠️ {w}</span>'
 
-    cards_html += f"""
-    <div id="card-{shop['id']}" class="card {is_active}" onclick="document.getElementById('card-{shop['id']}').scrollIntoView({{behavior: 'smooth', block: 'center'}})">
-        <div style="font-size:10px; color:#666; margin-bottom:4px;">{shop['genre']} | 徒歩{shop['min']}分</div>
-        <div style="font-weight:bold; font-size:16px; margin-bottom:4px;">{shop['name']}</div>
-        <div style="font-size:12px; margin-bottom:8px; color:{shop['icon_color']}; font-weight:bold;">{shop['badge']} <span style="color:#333">× {shop['reputation']}</span></div>
-        <div style="margin-bottom:8px;">{warn_html}</div>
-        <button style="width:100%; background-color:#333; color:white; border:none; padding:6px; border-radius:4px; cursor:pointer;">ここにする</button>
-    </div>
+    cards_content += f"""
+    <a href='#' id='{shop['id']}' style='text-decoration:none; color:inherit;'>
+        <div id="card-{shop['id']}" class="card {is_active}">
+            <div style="font-size:10px; color:#666; margin-bottom:4px;">{shop['genre']} | 徒歩{shop['min']}分</div>
+            <div style="font-weight:bold; font-size:16px; margin-bottom:4px;">{shop['name']}</div>
+            <div style="font-size:12px; margin-bottom:8px; color:{shop['icon_color']}; font-weight:bold;">{shop['badge']} <span style="color:#333">× {shop['reputation']}</span></div>
+            <div style="margin-bottom:8px;">{warn_html}</div>
+            <div style="background-color:#eee; color:#333; text-align:center; padding:6px; border-radius:4px; font-size:12px;">タップで地図を表示</div>
+        </div>
+    </a>
     """
 
-# CSS定義 (横スクロールの設定)
 css = """
 <style>
     .scroll-container {
@@ -224,38 +309,39 @@ css = """
         gap: 12px;
         padding: 10px 5px;
         scroll-behavior: smooth;
-        /* スクロールバーを隠す（オプション） */
-        -ms-overflow-style: none;  /* IE and Edge */
-        scrollbar-width: none;  /* Firefox */
+        -ms-overflow-style: none;
+        scrollbar-width: none;
     }
     .scroll-container::-webkit-scrollbar {
         display: none;
     }
     .card {
-        flex: 0 0 auto; /* 縮まないようにする */
+        flex: 0 0 auto;
         width: 260px;
         background: white;
         border-radius: 12px;
         padding: 16px;
         box-shadow: 0 2px 8px rgba(0,0,0,0.1);
         border: 1px solid #ddd;
-        transition: transform 0.2s, border 0.2s;
-        cursor: pointer;
+        opacity: 0.7;
+        transition: transform 0.2s, opacity 0.2s;
+    }
+    .card:hover {
+        transform: translateY(-2px);
     }
     .card.active {
-        border: 3px solid #FF4B4B !important; /* Streamlitのプライマリーカラー */
+        border: 3px solid #FF4B4B !important;
         transform: scale(1.02);
+        opacity: 1.0;
         box-shadow: 0 4px 12px rgba(255, 75, 75, 0.3);
     }
 </style>
 """
 
-# JavaScript (選択されたカードへ自動スクロール)
-js = ""
+js_scroll = ""
 if selected_shop_id:
-    js = f"""
+    js_scroll = f"""
     <script>
-        // 少し遅延させてDOM描画後にスクロールを実行
         setTimeout(function() {{
             var element = document.getElementById("card-{selected_shop_id}");
             if(element) {{
@@ -265,14 +351,17 @@ if selected_shop_id:
     </script>
     """
 
-# コンポーネントとしてレンダリング
-st.markdown("### 🏠 おすすめ店舗リスト")
-components.html(f"""
+# カード側のクリック検知
+clicked_card_id = click_detector(f"""
     {css}
     <div class="scroll-container">
-        {cards_html}
+        {cards_content}
     </div>
-    {js}
-""", height=220, scrolling=False) # iframeの高さ確保
+    {js_scroll}
+""", key="shop_cards_detector")
 
-st.caption("※ 地図のピンをタップすると、該当するカードまでスクロールします。")
+if clicked_card_id:
+    new_id = int(clicked_card_id)
+    if new_id != st.session_state['selected_shop_id']:
+        st.session_state['selected_shop_id'] = new_id
+        st.rerun()
