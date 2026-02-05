@@ -362,7 +362,6 @@ if selected_shop_id:
     </script>
     """
 
-st.markdown("### 🏠 おすすめ店舗リスト")
 
 # 重要: keyにIDを含めることで、選択が変わるたびにコンポーネントを再作成し、JSを確実に実行させる
 card_key = f"shop_cards_{selected_shop_id if selected_shop_id else 'init'}_{len(filtered_data)}"
@@ -380,3 +379,4 @@ if clicked_card_id:
     if new_id != st.session_state['selected_shop_id']:
         st.session_state['selected_shop_id'] = new_id
         st.rerun()
+
