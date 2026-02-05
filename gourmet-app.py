@@ -166,9 +166,7 @@ if st.session_state['show_anaba']:
 
 filtered_data = [r for r in filtered_data if r["type"] in target_types]
 
-# --- 5. コントロールバー (地図の真上に配置) ---
-
-# スタイル定義
+# --- 5. コントロールバー ---
 teppan_opacity = "1.0" if st.session_state['show_teppan'] else "0.4"
 teppan_bg = "orange" if st.session_state['show_teppan'] else "#FFCC80"
 teppan_border = "2px solid #333" if st.session_state['show_teppan'] else "2px solid transparent"
@@ -177,8 +175,6 @@ anaba_opacity  = "1.0" if st.session_state['show_anaba'] else "0.4"
 anaba_bg = "darkblue" if st.session_state['show_anaba'] else "#9FA8DA"
 anaba_border = "2px solid #333" if st.session_state['show_anaba'] else "2px solid transparent"
 
-# ボタンHTML
-# margin-bottom: 0px で地図との隙間をなくす
 buttons_html = f"""
 <div style="display: flex; gap: 15px; align-items: center; margin-bottom: 5px;">
     <span style="font-weight:bold; font-size:14px; color:#555;">表示切替:</span>
@@ -214,10 +210,8 @@ buttons_html = f"""
 </div>
 """
 
-# ボタン描画
 clicked_btn = click_detector(buttons_html, key=st.session_state['filter_key'])
 
-# ボタンクリック時の処理
 if clicked_btn:
     if clicked_btn == "btn_teppan":
         st.session_state['show_teppan'] = not st.session_state['show_teppan']
@@ -234,6 +228,7 @@ folium.Marker(USER_LOCATION, tooltip="現在地", icon=folium.Icon(color="gray",
 for shop in filtered_data:
     is_active = (shop['id'] == st.session_state['selected_shop_id'])
     
+    # 選択時は赤く強調
     if is_active:
         bg_color = "#FF4B4B"
         size = "40px"
@@ -260,28 +255,30 @@ for shop in filtered_data:
         tooltip=f"{shop['name']}"
     ).add_to(m)
 
-# 地図描画
 map_output = st_folium(m, height=400, width="100%")
 
-# 地図クリック時の処理
+# --- 7. 地図クリック処理 ---
 if map_output["last_object_clicked"]:
     clicked_lat = map_output["last_object_clicked"]["lat"]
     clicked_lng = map_output["last_object_clicked"]["lng"]
     
     found_shop_id = None
     for shop in filtered_data:
-        if abs(shop["lat"] - clicked_lat) < 0.0001 and abs(shop["lng"] - clicked_lng) < 0.0001:
+        # 判定範囲を少し広げてタップしやすくする
+        if abs(shop["lat"] - clicked_lat) < 0.0002 and abs(shop["lng"] - clicked_lng) < 0.0002:
             found_shop_id = shop["id"]
             break
     
+    # 新しい場所がクリックされた場合のみ更新
     if found_shop_id is not None and found_shop_id != st.session_state['selected_shop_id']:
         st.session_state['selected_shop_id'] = found_shop_id
         st.rerun()
 
-# --- 7. カードスライダー ---
+# --- 8. カードスライダー (連動強化版) ---
 selected_shop_id = st.session_state['selected_shop_id']
 
 cards_content = ""
+# カードの生成
 for shop in filtered_data:
     is_active = "active" if shop['id'] == selected_shop_id else ""
     
@@ -289,6 +286,7 @@ for shop in filtered_data:
     for w in shop['warnings']:
         warn_html += f'<span style="background:#ffebee; color:red; padding:2px 6px; border-radius:4px; font-size:10px; margin-right:4px;">⚠️ {w}</span>'
 
+    # ID付与 (card-1, card-2...)
     cards_content += f"""
     <a href='#' id='{shop['id']}' style='text-decoration:none; color:inherit;'>
         <div id="card-{shop['id']}" class="card {is_active}">
@@ -311,23 +309,27 @@ css = """
         scroll-behavior: smooth;
         -ms-overflow-style: none;
         scrollbar-width: none;
+        white-space: nowrap; /* 重要: 改行防止 */
     }
     .scroll-container::-webkit-scrollbar {
         display: none;
     }
     .card {
         flex: 0 0 auto;
+        display: inline-block; /* 念のため */
         width: 260px;
         background: white;
         border-radius: 12px;
         padding: 16px;
         box-shadow: 0 2px 8px rgba(0,0,0,0.1);
         border: 1px solid #ddd;
-        opacity: 0.7;
+        opacity: 0.6;
         transition: transform 0.2s, opacity 0.2s;
+        white-space: normal; /* カード内のテキストは折り返す */
     }
     .card:hover {
         transform: translateY(-2px);
+        opacity: 0.9;
     }
     .card.active {
         border: 3px solid #FF4B4B !important;
@@ -338,27 +340,40 @@ css = """
 </style>
 """
 
+# JavaScript: 自動スクロール機能
+# scrollIntoView が効かない場合のために、offsetLeftを使った計算式も追加
 js_scroll = ""
 if selected_shop_id:
     js_scroll = f"""
     <script>
         setTimeout(function() {{
+            var container = document.querySelector('.scroll-container');
             var element = document.getElementById("card-{selected_shop_id}");
-            if(element) {{
-                element.scrollIntoView({{behavior: "smooth", block: "nearest", inline: "center"}});
+            
+            if(container && element) {{
+                // 方法1: 標準API (autoで即時移動)
+                element.scrollIntoView({{behavior: "auto", block: "center", inline: "center"}});
+                
+                // 方法2: 念の為の計算移動 (中央寄せ)
+                // var scrollLeft = element.offsetLeft - (container.clientWidth / 2) + (element.clientWidth / 2);
+                // container.scrollLeft = scrollLeft;
             }}
-        }}, 300);
+        }}, 200); // タイミング調整
     </script>
     """
 
-# カード側のクリック検知
+st.markdown("### 🏠 おすすめ店舗リスト")
+
+# 重要: keyにIDを含めることで、選択が変わるたびにコンポーネントを再作成し、JSを確実に実行させる
+card_key = f"shop_cards_{selected_shop_id if selected_shop_id else 'init'}_{len(filtered_data)}"
+
 clicked_card_id = click_detector(f"""
     {css}
     <div class="scroll-container">
         {cards_content}
     </div>
     {js_scroll}
-""", key="shop_cards_detector")
+""", key=card_key)
 
 if clicked_card_id:
     new_id = int(clicked_card_id)
